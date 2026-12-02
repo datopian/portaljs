@@ -5,6 +5,9 @@
 // R2 layout (slug-addressable so routing needs no DB on the hot path):
 //   sites/<slug>/index.html, sites/<slug>/_next/static/…, sites/<slug>/data/…
 // Ownership/quota live in D1 on the API side; the router serves by slug alone.
+// Per-site headers and crawler blocking come from files in the export (site-config.ts).
+
+import { CONFIG_FILES, NO_INDEX, headersFor, isBlockedCrawler, siteConfig, type SiteConfig } from './site-config'
 
 export interface Env {
   ASSETS: R2Bucket
@@ -60,6 +63,7 @@ const TYPES: Record<string, string> = {
   avif: 'image/avif',
   ico: 'image/x-icon',
   txt: 'text/plain; charset=utf-8',
+  md: 'text/markdown; charset=utf-8',
   xml: 'application/xml',
   woff: 'font/woff',
   woff2: 'font/woff2',
@@ -98,28 +102,65 @@ function notFound(message: string): Response {
   return new Response(html, { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } })
 }
 
+const EMPTY_CONFIG: SiteConfig = { rules: [], flags: { blockCrawlers: false } }
+
+// Apply a site's `_headers` and crawler policy to a response it is about to send.
+function withSiteHeaders(res: Response, config: SiteConfig, pathname: string): Response {
+  const headers = new Headers(res.headers)
+  for (const [name, value] of headersFor(config.rules, pathname)) headers.set(name, value)
+  if (config.flags.blockCrawlers) headers.set('x-robots-tag', NO_INDEX)
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
+}
+
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
   const slug = slugFromHost(url.hostname)
   if (!slug) return notFound('No portal at this address.')
 
   let candidates: string[]
+  let pathname: string
   try {
+    pathname = decodeURIComponent(url.pathname)
     candidates = resolveCandidates(slug, url.pathname)
   } catch {
     // Malformed percent-encoding in the path (e.g. "/%") → 400, not an uncaught 500.
     return new Response('Bad Request', { status: 400, headers: { 'content-type': 'text/plain' } })
   }
 
-  for (const key of candidates) {
-    const obj = await env.ASSETS.get(key)
-    if (obj) return serve(key, obj)
+  let config = EMPTY_CONFIG
+  try {
+    config = await siteConfig(env.ASSETS, slug)
+  } catch (err) {
+    // Fail open: an R2 hiccup reading config must not take the whole site down.
+    console.error(`site config for ${slug}:`, err)
   }
 
+  if (config.flags.blockCrawlers && isBlockedCrawler(request, pathname)) {
+    return new Response('Forbidden', {
+      status: 403,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'x-robots-tag': NO_INDEX, 'cache-control': 'no-store' },
+    })
+  }
+
+  // Config files are never served.
+  if (CONFIG_FILES.has(pathname)) return withSiteHeaders(await siteNotFound(slug, env), config, pathname)
+
+  return withSiteHeaders(await serveSite(slug, candidates, env), config, pathname)
+}
+
+async function siteNotFound(slug: string, env: Env): Promise<Response> {
   // Per-site custom 404, else the branded fallback.
   const custom = await env.ASSETS.get(`sites/${slug}/404.html`)
   if (custom) return serve(`sites/${slug}/404.html`, custom, 404)
   return notFound(`Portal "${slug}" not found.`)
+}
+
+async function serveSite(slug: string, candidates: string[], env: Env): Promise<Response> {
+  for (const key of candidates) {
+    const obj = await env.ASSETS.get(key)
+    if (obj) return serve(key, obj)
+  }
+  return siteNotFound(slug, env)
 }
 
 export default {

@@ -345,4 +345,18 @@ Open the URL to view your live portal.
   (`resourceUrl()` passthrough). Deploy never pulls LFS bytes into the export, and step 4 gates
   the upload on an export-hygiene check (no LFS pointer leaks, no oversized files). Set large
   datasets up with `/portaljs-add-dataset`; the bundled `public/data/` sample stays inline.
+- **Custom response headers (`public/_headers`).** Arc honours a `_headers` file at the export
+  root in the Cloudflare Pages format: an unindented path pattern (`/*`, `/data/*`,
+  `/datasets/:slug`; at most one `*` per pattern, and `:name` matches one whole path
+  segment), then indented `Header: value` lines. Only allow-listed headers apply
+  (`X-Robots-Tag`, `TDM-Reservation`, CSP, `X-Frame-Options`, `Referrer-Policy`,
+  `Permissions-Policy`, CORS `Access-Control-*`, `Cache-Control`, `Content-Type`, `Link`, …);
+  others such as `Set-Cookie` are ignored. Changes take effect within ~30 s of a deploy.
+- **Keep a site out of search engines and AI crawlers (`public/_arc.json`).** For an
+  unlaunched or client-private demo, ship `{ "blockCrawlers": true }` as `public/_arc.json`.
+  Arc then sends `X-Robots-Tag: noindex, nofollow, noarchive, noai, noimageai` on every
+  response and returns 403 to known crawler and AI-agent user agents (GPTBot, ClaudeBot,
+  Googlebot, Bingbot, CCBot, PerplexityBot, …) and to Cloudflare-verified AI/search bots.
+  `robots.txt`, `ai.txt` and `/.well-known/tdmrep.json` stay readable. This keeps bots out;
+  it is **not** access control. Anyone with the URL can still open the site.
 - **Custom domains / SSR.** Not in v1. Arc serves `*.arc.portaljs.com` static sites today.
