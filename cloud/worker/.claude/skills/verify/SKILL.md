@@ -25,6 +25,9 @@ Recipe that worked (2026-12-02):
 - Set `WRANGLER_SEND_METRICS=false` so wrangler doesn't try to send telemetry.
 - **`request.cf` is mocked locally.** You can't exercise `verifiedBotCategory` or bot
   score here, so they're covered by unit tests only.
+- **R2 rejects keys over 1,024 bytes** ("object name is not valid"), and the router
+  returns 500 for such URLs. To exercise long-path behaviour, keep paths under about 1,000
+  characters.
 - Site config (`_headers`, `_arc.json`) is cached per isolate for 30 s. After re-putting a
   file, poll with `curl -sf --retry 30 --retry-delay 2 --retry-all-errors`.
 

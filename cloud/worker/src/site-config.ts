@@ -38,29 +38,75 @@ export const ALLOWED_HEADERS = new Set([
 // Same limits as Cloudflare Pages.
 const MAX_RULES = 100
 const MAX_LINE = 2000
+const MAX_PATH = 2048
+
+export type PathMatcher = (pathname: string) => boolean
 
 export interface HeaderRule {
-  pattern: RegExp
+  matches: PathMatcher
   headers: [string, string][]
 }
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
+const PLACEHOLDER = /^:[A-Za-z][A-Za-z0-9_]*$/
 
-function patternToRegExp(path: string): RegExp {
-  // `*` (splat) matches anything including `/`; `:name` matches one path segment.
-  let re = ''
-  for (let i = 0; i < path.length; i++) {
-    const ch = path[i]
-    if (ch === '*') {
-      re += '.*'
-    } else if (ch === ':' && /[A-Za-z]/.test(path[i + 1] ?? '')) {
-      while (/[A-Za-z0-9_]/.test(path[i + 1] ?? '')) i++
-      re += '[^/]+'
-    } else {
-      re += ch.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+// A whole pattern segment `:name` matches any one non-empty path segment.
+function segmentMatches(pattern: string, segment: string): boolean {
+  return PLACEHOLDER.test(pattern) ? segment !== '' : pattern === segment
+}
+
+// Compile a `_headers` path pattern into a linear-time matcher (no RegExp, so a
+// tenant-authored pattern can't trigger catastrophic backtracking).
+//   `*`      splat: matches any characters, including `/`. At most one per pattern, as on
+//            Cloudflare Pages; patterns with more are rejected (null).
+//   `:name`  placeholder: matches exactly one path segment (whole segments only).
+export function compilePattern(pattern: string): PathMatcher | null {
+  const p = pattern.replace(/\*+/g, '*')
+  const star = p.indexOf('*')
+  if (star === -1) {
+    const segs = p.split('/')
+    return (path) => {
+      const parts = path.split('/')
+      return parts.length === segs.length && segs.every((s, i) => segmentMatches(s, parts[i]))
     }
   }
-  return new RegExp(`^${re}$`)
+  if (p.indexOf('*', star + 1) !== -1) return null
+
+  // Pattern = <prefix>*<suffix>. The prefix ends, and the suffix starts, mid-segment.
+  const prefixSegs = p.slice(0, star).split('/')
+  const prefixTail = prefixSegs.pop()!
+  const suffixSegs = p.slice(star + 1).split('/')
+  const suffixHead = suffixSegs.shift()!
+
+  return (path) => {
+    const parts = path.split('/')
+    const n = parts.length
+    const k = prefixSegs.length
+    const m = suffixSegs.length
+    if (n <= k || n <= m) return false
+
+    // Match the prefix forwards from the start of the path…
+    let prefixEnd = 0
+    for (let i = 0; i < k; i++) {
+      if (!segmentMatches(prefixSegs[i], parts[i])) return false
+      prefixEnd += parts[i].length + 1
+    }
+    if (!parts[k].startsWith(prefixTail)) return false
+    prefixEnd += prefixTail.length
+
+    // …and the suffix backwards from the end.
+    let suffixLen = 0
+    for (let j = 0; j < m; j++) {
+      const part = parts[n - m + j]
+      if (!segmentMatches(suffixSegs[j], part)) return false
+      suffixLen += part.length + 1
+    }
+    if (!parts[n - m - 1].endsWith(suffixHead)) return false
+    suffixLen += suffixHead.length
+
+    // The splat takes whatever lies between; prefix and suffix must not overlap.
+    return prefixEnd <= path.length - suffixLen
+  }
 }
 
 // Parse a Cloudflare Pages `_headers` file. Unindented lines are path patterns; indented
@@ -77,7 +123,9 @@ export function parseHeaders(text: string): HeaderRule[] {
     if (!indented) {
       current = null
       if (!line.startsWith('/') || rules.length >= MAX_RULES) continue
-      current = { pattern: patternToRegExp(line), headers: [] }
+      const matches = compilePattern(line)
+      if (!matches) continue // more than one splat: the rule and its headers are ignored
+      current = { matches, headers: [] }
       rules.push(current)
       continue
     }
@@ -96,8 +144,9 @@ export function parseHeaders(text: string): HeaderRule[] {
 // ", ", as on Pages.
 export function headersFor(rules: HeaderRule[], pathname: string): Map<string, string> {
   const out = new Map<string, string>()
+  if (pathname.length > MAX_PATH) return out
   for (const rule of rules) {
-    if (!rule.pattern.test(pathname)) continue
+    if (!rule.matches(pathname)) continue
     for (const [name, value] of rule.headers) {
       const prev = out.get(name)
       out.set(name, prev ? `${prev}, ${value}` : value)

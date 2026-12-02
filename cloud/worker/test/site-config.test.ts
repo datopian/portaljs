@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import worker, { type Env } from '../src/index'
-import { parseHeaders, headersFor, parseFlags, isBlockedCrawler, siteConfig, NO_INDEX } from '../src/site-config'
+import { parseHeaders, headersFor, parseFlags, isBlockedCrawler, siteConfig, compilePattern, NO_INDEX } from '../src/site-config'
 
 class FakeR2 {
   store = new Map<string, string>()
@@ -53,6 +53,26 @@ describe('parseHeaders', () => {
     expect(parseHeaders('  X-Robots-Tag: noindex\n/*\n  no-colon-here\n  : empty\n')).toEqual([])
   })
 
+  it('drops patterns with more than one splat, and their headers (as on Pages)', () => {
+    const rules = parseHeaders('/*a*a*a*a*a*b\n  X-Robots-Tag: noindex\n/ok/*\n  X-Frame-Options: DENY\n')
+    expect(rules).toHaveLength(1)
+    expect(rules[0].headers).toEqual([['x-frame-options', 'DENY']])
+  })
+
+  it('collapses ** and stays linear on a pathological path', () => {
+    const rules = parseHeaders(`/**${'a'.repeat(1000)}b\n  X-Robots-Tag: noindex\n`)
+    expect(rules).toHaveLength(1)
+    const t0 = performance.now()
+    for (let i = 0; i < 100; i++) headersFor(rules, '/' + 'a'.repeat(2000))
+    expect(headersFor(rules, '/' + 'a'.repeat(2000)).has('x-robots-tag')).toBe(false)
+    expect(performance.now() - t0).toBeLessThan(200)
+  })
+
+  it('ignores over-long paths', () => {
+    const rules = parseHeaders('/*\n  X-Robots-Tag: noindex\n')
+    expect(headersFor(rules, '/' + 'a'.repeat(5000)).size).toBe(0)
+  })
+
   it('handles CRLF line endings', () => {
     const rules = parseHeaders('/*\r\n  X-Robots-Tag: noindex\r\n')
     expect(headersFor(rules, '/').get('x-robots-tag')).toBe('noindex')
@@ -87,6 +107,35 @@ describe('headersFor', () => {
   it('treats regex metacharacters in patterns literally', () => {
     expect(headersFor(rules, '/exact.md').get('content-type')).toMatch(/markdown/)
     expect(headersFor(rules, '/exactXmd').has('content-type')).toBe(false)
+  })
+})
+
+describe('compilePattern', () => {
+  const cases: [string, string, boolean][] = [
+    ['/*', '/', true],
+    ['/*', '/a/b/c.html', true],
+    ['/data/*', '/data/x.csv', true],
+    ['/data/*', '/data/', true],
+    ['/data/*', '/data', false],
+    ['/data/*', '/database/x', false],
+    ['/*.csv', '/a/b/x.csv', true],
+    ['/*.csv', '/x.json', false],
+    ['/a/*/b', '/a/x/y/b', true],
+    ['/a/*/b', '/a//b', true],
+    ['/a/*/b', '/a/b', false],
+    ['/datasets/:slug', '/datasets/abc', true],
+    ['/datasets/:slug', '/datasets/', false],
+    ['/datasets/:slug', '/datasets/abc/def', false],
+    ['/*/:id/edit', '/x/y/42/edit', true],
+    ['/*/:id/edit', '/x//edit', false],
+    ['/exact.md', '/exact.md', true],
+    ['/exact.md', '/exactXmd', false],
+  ]
+  it.each(cases)('%s vs %s → %s', (pattern, path, expected) => {
+    expect(compilePattern(pattern)!(path)).toBe(expected)
+  })
+  it('rejects patterns with two splats', () => {
+    expect(compilePattern('/*/x/*')).toBeNull()
   })
 })
 

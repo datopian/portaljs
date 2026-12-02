@@ -347,7 +347,8 @@ Open the URL to view your live portal.
   datasets up with `/portaljs-add-dataset`; the bundled `public/data/` sample stays inline.
 - **Custom response headers (`public/_headers`).** Arc honours a `_headers` file at the export
   root in the Cloudflare Pages format: an unindented path pattern (`/*`, `/data/*`,
-  `/datasets/:slug`), then indented `Header: value` lines. Only allow-listed headers apply
+  `/datasets/:slug`; at most one `*` per pattern, and `:name` matches one whole path
+  segment), then indented `Header: value` lines. Only allow-listed headers apply
   (`X-Robots-Tag`, `TDM-Reservation`, CSP, `X-Frame-Options`, `Referrer-Policy`,
   `Permissions-Policy`, CORS `Access-Control-*`, `Cache-Control`, `Content-Type`, `Link`, …);
   others such as `Set-Cookie` are ignored. Changes take effect within ~30 s of a deploy.
