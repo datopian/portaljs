@@ -1,6 +1,6 @@
 ---
 metatitle: Deploy a PortalJS Portal – PortalJS Arc or Self-Hosted
-metadescription: Publish your PortalJS portal with /portaljs-deploy to PortalJS Arc (managed hosting on Cloudflare, a live <slug>.arc.portaljs.com URL), or self-host the static export on Vercel, Netlify, Cloudflare, S3, or nginx.
+metadescription: Publish your PortalJS portal with /portaljs-deploy to PortalJS Arc (managed hosting on Cloudflare, a live <slug>.arc.portaljs.com URL), or self-host the static export on Vercel, Netlify, Cloudflare, Floo, S3, or nginx.
 title: Deploy
 description: Publish to PortalJS Arc with /portaljs-deploy, or self-host the static export anywhere.
 ---
@@ -51,6 +51,16 @@ npx gh-pages -d out                      # GitHub Pages
 
 (For an SSR/CKAN portal that needs a server, deploy to Vercel with `npx vercel` instead of a
 static export, and set env vars like `DMS` in the Vercel dashboard.)
+
+### Floo
+
+[Floo](https://getfloo.com) builds and runs production web apps with your agent: hosting,
+Postgres, auth, scheduled jobs and storage, managed through its
+[MCP server](https://getfloo.com/docs/guides/mcp) (`https://api.getfloo.com/mcp`) and API.
+Connect your agent to the Floo MCP server (OAuth, or an `Authorization: Bearer` header with
+your Floo API key in `FLOO_KEY`) and ask it to deploy the portal: it serves the static `out/`
+export as-is, or runs the Next.js server for an SSR/CKAN portal, with env vars like `DMS`
+set as Floo secrets instead of a host dashboard.
 
 ## Notes
 
