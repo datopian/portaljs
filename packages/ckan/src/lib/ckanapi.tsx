@@ -25,19 +25,25 @@ export default class CKAN {
    * old hand-rolled `fetchRetry` helper provided. `CkanRequest` throws a
    * `CkanRequestError` on a non-ok response, so a retry is a catch + re-attempt.
    *
-   * NOTE: the previous `fetchRetry` also imposed a 30s abort timeout and let
-   * callers pass extra `RequestInit` options (used by `packageSearch`).
-   * `CkanRequest` does not expose `fetch` init / abort signals, so that specific
+   * `headers` are sent on every attempt, including retries.
+   *
+   * NOTE: the previous `fetchRetry` also imposed a 30s abort timeout.
+   * `CkanRequest` does not expose `fetch` abort signals, so that specific
    * concern is no longer applied. See the consolidation report for details.
    */
-  private async ckanGet<T>(action: string, retries = 0): Promise<CkanResponse<T>> {
+  private async ckanGet<T>(
+    action: string,
+    retries = 0,
+    headers?: Record<string, string>
+  ): Promise<CkanResponse<T>> {
     try {
       return await CkanRequest.get<CkanResponse<T>>(action, {
         ckanUrl: this.DMS,
+        headers,
       });
     } catch (e) {
       if (retries > 0) {
-        return await this.ckanGet<T>(action, retries - 1);
+        return await this.ckanGet<T>(action, retries - 1, headers);
       }
       throw e;
     }
@@ -59,12 +65,16 @@ export default class CKAN {
 
   async packageSearch(
     options: PackageSearchOptions,
-    // NOTE: kept for signature compatibility. The previous implementation
-    // forwarded these to `fetch`; `CkanRequest` does not accept `RequestInit`
-    // options, so they are no longer applied. See the consolidation report.
+    // Only `headers` are forwarded (e.g. an `Authorization` token, needed for
+    // `include_private` to return private datasets). Other `RequestInit`
+    // fields are not supported by `CkanRequest` and are ignored.
     reqOptions: Partial<RequestInit> = {}
   ): Promise<{ datasets: Dataset[]; count: number }> {
-    void reqOptions;
+    // `HeadersInit` may be a plain object, a `Headers` instance or an array of
+    // pairs; `CkanRequest` expects a plain object.
+    const headers = reqOptions.headers
+      ? Object.fromEntries(new Headers(reqOptions.headers).entries())
+      : undefined;
     function buildGroupsQuery(groups: Array<string>) {
       if (groups.length > 0) {
         return `groups:(${groups.join(' OR ')})`;
@@ -132,7 +142,7 @@ export default class CKAN {
     const responseData = await this.ckanGet<{
       results: Array<Dataset>;
       count: number;
-    }>(action, 3);
+    }>(action, 3, headers);
     const datasets: Array<Dataset> = responseData.result.results;
     return { datasets, count: responseData.result.count };
   }
