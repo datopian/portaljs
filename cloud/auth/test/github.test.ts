@@ -211,7 +211,7 @@ describe('GitHub OAuth route wiring (po-rxf)', () => {
     })
     const res = await worker.fetch(
       new Request(`${BASE}/auth/callback?code=abc&state=${state}`, {
-        headers: { cookie: `arc_oauth=${encodeURIComponent(state)}` },
+        headers: { cookie: `__Host-arc_oauth=${encodeURIComponent(state)}` },
       }),
       envFor(db),
       ctx
@@ -236,7 +236,7 @@ describe('GitHub OAuth route wiring (po-rxf)', () => {
       ctx
     )
     const state = new URL(login.headers.get('location') as string).searchParams.get('state') as string
-    const returnCookie = (login.headers.get('set-cookie') ?? '').match(/arc_return=([^;]+)/)?.[1] ?? ''
+    const returnCookie = (login.headers.get('set-cookie') ?? '').match(/__Host-arc_return=([^;]+)/)?.[1] ?? ''
     stubFetch({
       'oauth/access_token': () => jsonRes({ access_token: 'gho_test' }),
       '/user/emails': () => jsonRes({ message: 'Requires authentication' }, 403),
@@ -244,7 +244,7 @@ describe('GitHub OAuth route wiring (po-rxf)', () => {
     })
     const res = await worker.fetch(
       new Request(`${BASE}/auth/callback?code=abc&state=${state}`, {
-        headers: { cookie: `arc_oauth=${encodeURIComponent(state)}; arc_return=${returnCookie}` },
+        headers: { cookie: `__Host-arc_oauth=${encodeURIComponent(state)}; __Host-arc_return=${returnCookie}` },
       }),
       envFor(db),
       ctx
@@ -269,13 +269,13 @@ describe('GitHub OAuth route wiring (po-rxf)', () => {
     })
     const res = await worker.fetch(
       new Request(`${BASE}/auth/callback?code=abc&state=${state}`, {
-        headers: { cookie: `arc_oauth=${encodeURIComponent(state)}` },
+        headers: { cookie: `__Host-arc_oauth=${encodeURIComponent(state)}` },
       }),
       envFor(db),
       ctx
     )
     expect(res.status).toBe(302)
-    expect(res.headers.get('set-cookie')).toContain('arc_session=')
+    expect(res.headers.get('set-cookie')).toContain('__Host-arc_session=')
     expect(db.users[0].email).toBeNull() // no email captured, sign-in unaffected
   })
 })

@@ -103,7 +103,9 @@ export function emailResultPage(status: 'not_found' | 'expired' | 'used'): strin
 // against the terminal — the CLI opened this page on the same machine. The form still requires
 // one explicit signed-in click; a bare GET /activate?code=… never self-approves.
 // When `code` is absent (headless/manual fallback), we show an editable input instead.
-export function activatePage(code: string): string {
+// `displayName` is the signed-in account the device will be linked to (presentation-ready,
+// as for dashboardPage). It is shown so that approving under the wrong account is visible.
+export function activatePage(code: string, displayName: string): string {
   const body = code
     ? `<form method="post" action="/activate">
     <input type="hidden" name="code" value="${esc(code)}">
@@ -122,15 +124,16 @@ export function activatePage(code: string): string {
 <p class="muted">${code ? 'Finish signing in to the Arc CLI.' : 'Enter the code shown in your terminal to finish signing in.'}</p>
 <div class="card">
   ${body}
+  <p class="muted" style="margin-top:.8rem">The CLI will deploy to the account <strong>${esc(displayName)}</strong>. Not you? <a href="/auth/logout">Sign out</a>.</p>
   <p class="muted" style="margin-top:.8rem">Only authorize a code you started yourself in a terminal you trust.</p>
 </div>`
   )
 }
 
-export function activateResultPage(result: ApproveResult, code: string): string {
+export function activateResultPage(result: ApproveResult, code: string, displayName: string): string {
   const ok = result === 'approved'
   const msg: Record<ApproveResult, string> = {
-    approved: `Device <code>${esc(code)}</code> authorized. Return to your terminal — the CLI will finish automatically.`,
+    approved: `Device <code>${esc(code)}</code> authorized for <strong>${esc(displayName)}</strong>. Return to your terminal — the CLI will finish automatically.`,
     not_found: `No pending request for <code>${esc(code)}</code>. Check the code in your terminal and try again.`,
     expired: `That code expired. Re-run <code>portaljs login</code> in your terminal to get a fresh one.`,
     already: `That code was already used. Re-run <code>portaljs login</code> to start over.`,

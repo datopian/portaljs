@@ -29,6 +29,7 @@ import { captureServerEvent } from './analytics'
 import { upsertCrmSignup, type CrmSource } from './crm'
 import { syncBookings } from './bookings'
 import { b64url, timingSafeEqual } from './util'
+import { SESSION_COOKIE, STATE_COOKIE, RETURN_COOKIE, getCookie, cookie } from './cookies'
 
 export interface Env {
   DB: D1Database
@@ -58,9 +59,6 @@ export interface Env {
   BOOKING_SCHEDULES?: string
 }
 
-const SESSION_COOKIE = 'arc_session'
-const STATE_COOKIE = 'arc_oauth'
-const RETURN_COOKIE = 'arc_return' // post-login redirect target (e.g. back to /activate)
 const SESSION_MAX_AGE = 60 * 60 * 24 * 30 // 30 days
 
 const now = () => Math.floor(Date.now() / 1000)
@@ -77,20 +75,6 @@ function safeReturnPath(path: string | null | undefined): string {
 // that ignored this).
 function crmSourceFor(dest: string): CrmSource {
   return dest.startsWith('/activate') ? 'PORTALJS_CLI' : 'PORTALJS_BUILD'
-}
-
-function getCookie(request: Request, name: string): string | null {
-  const header = request.headers.get('cookie') ?? ''
-  for (const part of header.split(';')) {
-    const [k, ...v] = part.trim().split('=')
-    if (k === name) return decodeURIComponent(v.join('='))
-  }
-  return null
-}
-
-function cookie(name: string, value: string, maxAge: number): string {
-  const attrs = `Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`
-  return `${name}=${encodeURIComponent(value)}; ${attrs}`
 }
 
 const html = (body: string, status = 200, extra?: Headers) => {
@@ -129,7 +113,7 @@ async function readLabel(request: Request): Promise<string | undefined> {
 }
 
 async function currentUser(request: Request, env: Env): Promise<string | null> {
-  const c = getCookie(request, SESSION_COOKIE)
+  const c = getCookie(request.headers.get('cookie'), SESSION_COOKIE)
   return c ? verifySession(c, env.SESSION_SECRET, SESSION_MAX_AGE, now()) : null
 }
 
@@ -271,7 +255,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   if (path === '/auth/callback' && request.method === 'GET') {
     const code = url.searchParams.get('code') ?? ''
     const state = url.searchParams.get('state') ?? ''
-    const expected = getCookie(request, STATE_COOKIE) ?? ''
+    const expected = getCookie(request.headers.get('cookie'), STATE_COOKIE) ?? ''
     if (!code || !state || !expected || !timingSafeEqual(state, expected)) {
       return html(landingPage(), 400)
     }
@@ -318,7 +302,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     // here via /auth/login?return=/activate... when the user isn't yet signed in). The return
     // cookie set at /auth/login is what tells them apart — read it BEFORE the CRM pipe fires so
     // the write carries the right source instead of always PORTALJS_BUILD.
-    const dest = safeReturnPath(getCookie(request, RETURN_COOKIE))
+    const dest = safeReturnPath(getCookie(request.headers.get('cookie'), RETURN_COOKIE))
     const source = crmSourceFor(dest)
     // CRM provenance pipe (po-jdr /build, po-k6n CLI). Fire-and-forget like trackSignup:
     // never blocks the redirect, never fails sign-in on a CRM hiccup.
@@ -510,7 +494,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       const ret = `/activate${code ? `?code=${encodeURIComponent(code)}` : ''}`
       return redirect(`/auth/login?return=${encodeURIComponent(ret)}`)
     }
-    return html(activatePage(code))
+    return html(activatePage(code, await displayNameFor(env, uid)))
   }
 
   if (path === '/activate' && request.method === 'POST') {
@@ -522,7 +506,8 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const code = String(form.get('code') ?? '')
     if (!uid) return redirect(`/auth/login?return=${encodeURIComponent(`/activate?code=${encodeURIComponent(code)}`)}`)
     const result = await approveDeviceCode(env.DB, now(), uid, code)
-    return html(activateResultPage(result, formatUserCode(code.toUpperCase().replace(/[^A-Z0-9]/gi, ''))), result === 'approved' ? 200 : 400)
+    const shown = formatUserCode(code.toUpperCase().replace(/[^A-Z0-9]/gi, ''))
+    return html(activateResultPage(result, shown, await displayNameFor(env, uid)), result === 'approved' ? 200 : 400)
   }
 
   if (path === '/auth/logout') {

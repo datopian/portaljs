@@ -344,7 +344,7 @@ describe('magic-link scanner/prefetch safety (route level, po-gq7)', () => {
     for (let i = 0; i < 3; i++) await getVerify(envFor(db), token)
     const res = await postVerify(envFor(db), token)
     expect(res.status).toBe(302) // redirect into the dashboard
-    expect(res.headers.get('set-cookie')).toContain('arc_session=') // session issued
+    expect(res.headers.get('set-cookie')).toContain('__Host-arc_session=') // session issued
     expect(db.logins[0].status).toBe('claimed')
     expect(db.users).toHaveLength(1) // user provisioned
   })
