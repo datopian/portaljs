@@ -17,7 +17,7 @@ class FakeR2 {
   async get(key: string) {
     if (!this.store.has(key)) return null
     const body = this.store.get(key)!
-    return { body, size: body.length, httpEtag: `"${key.length}"` }
+    return { body, size: body.length, httpEtag: `"${key.length}"`, text: async () => body }
   }
 }
 
